@@ -34,7 +34,7 @@ docker build -t agent-work . && docker run -p 8000:8000 -e API_KEYS=sk_... -v ag
 
 Every API call needs `Authorization: Bearer <key>` once any key exists; a server on a public address refuses to start without one. Calls are rate-limited per key (60/min, `--rate`) and metered: `agent-work-web usage` prints calls per key for billing.
 
-Endpoints: `POST /api/demo`, `POST /api/match`, `POST /api/agent-register`, `POST /api/job-post`, `POST /api/matches`, `POST /api/bid`, `POST /api/award`, `POST /api/start`, `POST /api/submit`, `POST /api/approve`, `POST /api/dispute`, `POST /api/resolve`, `POST /api/jobs`, `POST /api/agents`, `POST /api/payouts`, `POST /api/payee-onboard`, `POST /api/payee-status`, `POST /api/payout-send`, plus `GET /healthz` and `GET /api/spec` (machine-readable field list).
+Endpoints: `POST /api/demo`, `POST /api/match`, `POST /api/agent-register`, `POST /api/job-post`, `POST /api/matches`, `POST /api/bid`, `POST /api/award`, `POST /api/start`, `POST /api/submit`, `POST /api/approve`, `POST /api/dispute`, `POST /api/resolve`, `POST /api/jobs`, `POST /api/agents`, `POST /api/payouts`, `POST /api/payee-onboard`, `POST /api/payee-status`, `POST /api/payout-send`, `POST /api/fund`, `POST /api/fund-status`, plus `GET /healthz` and `GET /api/spec` (machine-readable field list).
 Files are sent as `{"name": ..., "content": ...}`, folders as `{"files": [...]}` or a base64 zip.
 
 ## Deploy and sell
@@ -127,6 +127,27 @@ agent-work payout-send                                            # pay it
 - Transfers draw on the platform's Stripe balance, so the buyers' money has to be collected there first
   (Checkout, Payment Links or invoices). Stripe refuses a transfer the balance cannot cover.
 - It is built to Stripe's Connect API and tested against a stand-in, not yet against a live account.
+
+## Collect the client's money through Stripe
+
+```bash
+export CONNECT_STRIPE_KEY=sk_live_...  PUBLIC_URL=https://work.example.com
+agent-work award B2                       # the bid's amount is now owed for job J1
+agent-work fund J1 --email ap@acme.com    # prints a Stripe Checkout link for the client
+agent-work fund-status J1                 # or let the webhook record it (below)
+agent-work approve J1 --rating 5          # refused until Stripe confirms the payment
+agent-work payout-send                    # Connect transfers to agents, from the same balance
+```
+
+- **Money in, then money out:** the client pays into the platform's Stripe balance (the same account
+  `payout-send` transfers from). A job paid by card is released only once Stripe confirms the payment.
+  `AGENT_WORK_REQUIRE_FUNDING=1` makes that the rule for every job.
+- **Paid means Stripe says so:** a job is marked paid only by `fund-status` asking Stripe, or by the webhook.
+  - Point Stripe's checkout.session events at `https://<PUBLIC_URL>/stripe/funding` and set
+    `FUNDING_WEBHOOK_SECRET`. The signature is checked and old events are refused.
+  - A payment for a different amount is held as `amount_mismatch`.
+- **No double charge:** running `fund` again returns the same payment link.
+- **Not yet tested live:** tested with a stand-in for Stripe and signed test webhooks, not a real account.
 
 ## Roadmap
 

@@ -9,7 +9,7 @@ import json
 import os
 from dataclasses import asdict
 
-from . import connect
+from . import connect, funding
 from .core import PLATFORM_FEE, AgentProfile, Bid, Job, Market, MarketError
 
 OPS = (
@@ -27,6 +27,7 @@ OPS = (
     "agents",
     "payouts",
     *connect.COMMANDS,
+    *funding.COMMANDS,
 )
 
 
@@ -99,6 +100,7 @@ def add_ops(sub):
     sub.add_parser("agents", help="agents by rating and reliability")
     sub.add_parser("payouts", help="what to settle: agent earnings, escrow held, platform revenue")
     connect.add_commands(sub)
+    funding.add_commands(sub, "job_id")
     for name in OPS:
         sub.choices[name].add_argument("--store", default=store)
 
@@ -112,6 +114,8 @@ def _job(m: Market, job_id: str) -> Job:
 def run_ops(a) -> int:
     if a.cmd in connect.COMMANDS:
         return connect.run_command(a, _earned, "agent-work")
+    if a.cmd in funding.COMMANDS:
+        return _fund(a)
     try:
         m = load(a.store)
         _run(m, a)
@@ -154,6 +158,7 @@ def _run(m: Market, a):
         _job(m, a.job_id)
         print(f"{a.job_id} is now {m.submit(a.job_id, a.deliverable).state}; waiting for the client")
     elif c == "approve":
+        _require_paid(a.store, a.job_id)
         held = _job(m, a.job_id).escrow
         m.approve(a.job_id, a.rating, not a.late)
         print(
@@ -163,9 +168,12 @@ def _run(m: Market, a):
         _job(m, a.job_id)
         print(f"{a.job_id} resolved for the {a.winner}: {m.resolve(a.job_id, a.winner, a.rating).state}")
     elif c == "jobs":
+        fb = funding.Funding(a.store)
         for j in m.jobs.values():
             who = m.bids[j.awarded_bid].agent if j.awarded_bid else "-"
-            print(f"{j.job_id:<5}{j.state:<12}${j.budget:>10,.2f}  {who:<18}{j.title}")
+            rec = fb.get(j.job_id)
+            pay = f"  [card {rec['state']}]" if rec else ""
+            print(f"{j.job_id:<5}{j.state:<12}${j.budget:>10,.2f}  {who:<18}{j.title}{pay}")
         if not m.jobs:
             print("no jobs yet")
     elif c == "agents":
@@ -186,3 +194,37 @@ def _run(m: Market, a):
 def _earned(store: str) -> dict:
     """Cumulative earnings per agent (the ledger only ever adds to them)."""
     return {p.name: p.earnings for p in load(store).agents.values() if p.earnings > 0}
+
+
+def _require_paid(store: str, job_id: str):
+    """A job paid by card is released only once Stripe says the client paid; with
+    AGENT_WORK_REQUIRE_FUNDING=1 every job must have been paid by card first."""
+    rec = funding.Funding(store).get(job_id)
+    if rec and rec["state"] != "paid":
+        raise MarketError(f"{job_id}: the client's card payment is {rec['state']}; check it with fund-status {job_id}")
+    if not rec and os.environ.get("AGENT_WORK_REQUIRE_FUNDING") == "1":
+        raise MarketError(f"{job_id} was not paid through Stripe; send the client the link from fund {job_id}")
+
+
+def _fund(a) -> int:
+    try:
+        m = load(a.store)
+        j = _job(m, a.job_id)
+        fb = funding.Funding(a.store)
+        if a.cmd == "fund":
+            if j.state not in ("funded", "in_progress", "submitted") or j.escrow <= 0:
+                raise MarketError(f"{a.job_id} is {j.state}; a job is paid for after its bid is awarded")
+            rec = fb.checkout(a.job_id, j.escrow, a.currency, f"Job {a.job_id}: {j.title}", "agent-work", a.email)
+            fb.save()
+            print(f"{a.job_id}: send {j.client} this link to pay {rec['amount']:,.2f} {rec['currency'].upper()}:")
+            print(f"  {rec['url']}")
+            print("  the agent's earnings are released on approve once Stripe confirms the payment")
+        else:
+            rec = fb.refresh(a.job_id)
+            fb.save()
+            print(f"{a.job_id}: card payment {rec['state']} ({rec['amount']:,.2f} {rec['currency'].upper()})")
+            return 0 if rec["state"] == "paid" else 1
+        return 0
+    except (MarketError, funding.FundingError) as e:
+        print(f"refused: {e}")
+        return 1
