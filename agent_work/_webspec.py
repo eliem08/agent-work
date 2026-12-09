@@ -752,6 +752,36 @@ SPEC = {
             ],
             "id": "fund-status",
         },
+        {
+            "prefix": ["request-email"],
+            "title": "The email a client's request from the /request page came with",
+            "fields": [
+                {
+                    "dest": "job_id",
+                    "flag": None,
+                    "kind": "text",
+                    "required": True,
+                    "choices": None,
+                    "default": None,
+                    "help": None,
+                    "scope": "op",
+                    "append": False,
+                },
+                {
+                    "dest": "store",
+                    "flag": "--store",
+                    "kind": "state",
+                    "required": False,
+                    "choices": None,
+                    "default": "market.json",
+                    "help": None,
+                    "scope": "op",
+                    "append": False,
+                    "file": "agent-work-market.json",
+                },
+            ],
+            "id": "request-email",
+        },
     ],
     "plans": [
         {

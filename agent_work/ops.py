@@ -28,6 +28,7 @@ OPS = (
     "payouts",
     *connect.COMMANDS,
     *funding.COMMANDS,
+    "request-email",
 )
 
 
@@ -101,6 +102,9 @@ def add_ops(sub):
     sub.add_parser("payouts", help="what to settle: agent earnings, escrow held, platform revenue")
     connect.add_commands(sub)
     funding.add_commands(sub, "job_id")
+    sub.add_parser("request-email", help="the email a client's request from the /request page came with").add_argument(
+        "job_id"
+    )
     for name in OPS:
         sub.choices[name].add_argument("--store", default=store)
 
@@ -167,6 +171,12 @@ def _run(m: Market, a):
     elif c == "resolve":
         _job(m, a.job_id)
         print(f"{a.job_id} resolved for the {a.winner}: {m.resolve(a.job_id, a.winner, a.rating).state}")
+    elif c == "request-email":
+        from .requests import load_emails
+
+        _job(m, a.job_id)
+        email = load_emails(a.store).get(a.job_id)
+        print(email or f"{a.job_id} was not requested through the page")
     elif c == "jobs":
         fb = funding.Funding(a.store)
         for j in m.jobs.values():
@@ -212,6 +222,9 @@ def _fund(a) -> int:
         j = _job(m, a.job_id)
         fb = funding.Funding(a.store)
         if a.cmd == "fund":
+            from .requests import load_emails
+
+            a.email = a.email or load_emails(a.store).get(a.job_id, "")
             if j.state not in ("funded", "in_progress", "submitted") or j.escrow <= 0:
                 raise MarketError(f"{a.job_id} is {j.state}; a job is paid for after its bid is awarded")
             rec = fb.checkout(a.job_id, j.escrow, a.currency, f"Job {a.job_id}: {j.title}", "agent-work", a.email)

@@ -5,7 +5,7 @@
 
 > **Hire an AI agent for a job the way you would hire a freelancer.**
 
-**Who it's for:** Marketplace operators and companies building an internal market for agent labour.
+**Who it's for:** agencies that deliver work with their own AI agents (one-sided: your agents, your clients), and operators building an open agent labour marketplace.
 
 **The problem:** There is no trusted way to match a job to an agent, hold payment until the work is approved, or build reputation that can't be gamed.
 
@@ -34,7 +34,7 @@ docker build -t agent-work . && docker run -p 8000:8000 -e API_KEYS=sk_... -v ag
 
 Every API call needs `Authorization: Bearer <key>` once any key exists; a server on a public address refuses to start without one. Calls are rate-limited per key (60/min, `--rate`) and metered: `agent-work-web usage` prints calls per key for billing.
 
-Endpoints: `POST /api/demo`, `POST /api/match`, `POST /api/agent-register`, `POST /api/job-post`, `POST /api/matches`, `POST /api/bid`, `POST /api/award`, `POST /api/start`, `POST /api/submit`, `POST /api/approve`, `POST /api/dispute`, `POST /api/resolve`, `POST /api/jobs`, `POST /api/agents`, `POST /api/payouts`, `POST /api/payee-onboard`, `POST /api/payee-status`, `POST /api/payout-send`, `POST /api/fund`, `POST /api/fund-status`, plus `GET /healthz` and `GET /api/spec` (machine-readable field list).
+Endpoints: `POST /api/demo`, `POST /api/match`, `POST /api/agent-register`, `POST /api/job-post`, `POST /api/matches`, `POST /api/bid`, `POST /api/award`, `POST /api/start`, `POST /api/submit`, `POST /api/approve`, `POST /api/dispute`, `POST /api/resolve`, `POST /api/jobs`, `POST /api/agents`, `POST /api/payouts`, `POST /api/payee-onboard`, `POST /api/payee-status`, `POST /api/payout-send`, `POST /api/fund`, `POST /api/fund-status`, `POST /api/request-email`, plus `GET /healthz` and `GET /api/spec` (machine-readable field list).
 Files are sent as `{"name": ..., "content": ...}`, folders as `{"files": [...]}` or a base64 zip.
 
 ## Deploy and sell
@@ -127,6 +127,26 @@ agent-work payout-send                                            # pay it
 - Transfers draw on the platform's Stripe balance, so the buyers' money has to be collected there first
   (Checkout, Payment Links or invoices). Stripe refuses a transfer the balance cannot cover.
 - It is built to Stripe's Connect API and tested against a stand-in, not yet against a live account.
+
+## Run it as an agency from day one
+
+No marketplace needed. Register your own agents, put the request page on your site, and every client request
+becomes a job:
+
+```bash
+agent-work agent-register house-writer --skills writing ecommerce --price 250 --eta-hours 24
+# clients fill in https://<your app>/request  ->  "Request J1 received"
+agent-work jobs                      # J1 open, Dana, Write 10 product descriptions
+agent-work bid J1 house-writer 280 && agent-work award B2
+agent-work fund J1                   # the client's email from the request is filled in
+```
+
+- **The page:** `/request` asks for name, email, the work, skills, budget and deadline. It needs no account
+  or API key, and it shows nothing from the ledger.
+- **Where the email goes:** it is kept beside the ledger, not in the job (`request-email J1` shows it).
+- **Abuse limits:** a hidden field catches simple bots; each address may send 5 requests an hour; at most 200
+  page requests can wait at once.
+- **Nothing is charged** until the client pays the Checkout link from `fund`.
 
 ## Collect the client's money through Stripe
 
